@@ -1,0 +1,2453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MetaForge Studio — Metadata Cleanup &amp; Auto-Cataloging Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS for direct .xlsx / .xls spreadsheet ingestion & export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- PDF.js for direct browser-based PDF text extraction -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom subtle scrollbars and focus polish */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .cell-input:focus {
+      outline: 2px solid #4f46e5;
+      outline-offset: -1px;
+      background-color: #ffffff;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col">
+  <!-- Top Navigation & Attribution Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <!-- Inline SVG Brand Mark -->
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+            <path d="M8 7h8" />
+            <path d="M8 11h6" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900 truncate">MetaForge Studio</h1>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+              MARC21 &amp; Dublin Core
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-500 truncate">
+            Metadata Cleanup &amp; Auto-Cataloging Assistant &middot; <span class="font-medium text-slate-700">Created by Shahariar Joy</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btn-load-sample" type="button" class="px-3 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+          Load Messy Sample
+        </button>
+        <button id="btn-open-import" type="button" class="px-3 py-2 text-xs sm:text-sm font-medium rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer">
+          Upload PDF / Excel / CSV
+        </button>
+        <button id="btn-open-export" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 shadow-2xs transition cursor-pointer">
+          Export Standards
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Application Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Zero-Setup Drag & Drop Ingestion Zone -->
+    <section id="drop-zone" aria-label="Universal file drop zone" class="bg-white rounded-2xl border-2 border-dashed border-indigo-200 hover:border-indigo-400 transition-colors p-5 sm:p-6 shadow-2xs cursor-pointer">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-100">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">Drop ANY Unformatted Book List — No Column Setup Needed</h2>
+              <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Auto-Detects Missing ISBN &amp; Edition</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-600 mt-1">
+              Supports <strong class="font-semibold text-slate-800">.PDF</strong>, <strong class="font-semibold text-slate-800">.XLSX / .XLS</strong>, <strong class="font-semibold text-slate-800">.CSV / .TSV</strong>, or raw text lines. Automatically extracts titles &amp; authors even without headers, then fetches missing ISBNs, editions, subjects, and DDC/LCC numbers.
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <input id="quick-file-input" type="file" accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt,.json" class="hidden" />
+          <button id="btn-browse-files" type="button" class="px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-2xs transition cursor-pointer">
+            Choose File (.pdf, .xlsx, .csv)
+          </button>
+          <button id="btn-quick-paste" type="button" class="px-3.5 py-2.5 text-xs sm:text-sm font-medium rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+            Paste Raw List
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Executive KPI & Quality Summary Cards -->
+    <section aria-label="Catalog quality summary" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Records</span>
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold">#</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="stat-total" class="text-2xl font-bold text-slate-900">0</span>
+          <span id="stat-selected" class="text-xs text-slate-500">0 selected</span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Avg. Quality Score</span>
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold">%</span>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between gap-2">
+          <span id="stat-avg-score" class="text-2xl font-bold text-emerald-700">0%</span>
+          <span id="stat-ready-count" class="text-xs font-medium text-slate-600">0 ready (&ge;80%)</span>
+        </div>
+        <div class="mt-2.5 w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+          <div id="stat-score-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Needs Attention</span>
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 text-amber-700 text-xs font-bold">!</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="stat-attention" class="text-2xl font-bold text-amber-600">0</span>
+          <span class="text-xs text-slate-500">missing core fields or low score</span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Duplicates Found</span>
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold">2x</span>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between gap-2">
+          <span id="stat-duplicates" class="text-2xl font-bold text-rose-600">0</span>
+          <button id="btn-dedupe-quick" type="button" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline cursor-pointer">
+            Remove duplicates
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Action Toolbar & Enrichment Progress -->
+    <section aria-label="Cleanup and enrichment controls" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <!-- Primary Cleanup & Enrichment Actions -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-clean-all" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition cursor-pointer flex items-center gap-1.5">
+            <span>Clean &amp; Normalize All</span>
+          </button>
+
+          <button id="btn-fix-common" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5">
+            <span>Auto-Fix &amp; Enrich Missing</span>
+          </button>
+
+          <button id="btn-enrich-selected" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 transition cursor-pointer flex items-center gap-1.5">
+            <span>Auto-Enrich Selected</span>
+          </button>
+
+          <button id="btn-enrich-all" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer">
+            Auto-Enrich All (Title &amp; ISBN)
+          </button>
+
+          <button id="btn-bulk-fill" type="button" class="px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+            Bulk Fill Field
+          </button>
+
+          <button id="btn-add-row" type="button" class="px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+            + Add Book
+          </button>
+
+          <button id="btn-delete-selected" type="button" class="px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer">
+            Delete Selected
+          </button>
+        </div>
+
+        <!-- Author Format Toggle -->
+        <div class="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <span class="font-medium text-slate-700">Author Style:</span>
+          <button id="toggle-author-style" type="button" class="font-semibold text-indigo-600 hover:text-indigo-800 underline cursor-pointer" title="Switch between First Last and Last, First">
+            <span id="author-style-label">First Last (Display)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Enrichment Progress Bar (visible during API lookup) -->
+      <div id="enrichment-progress-wrap" class="hidden bg-indigo-50/80 border border-indigo-200 rounded-xl p-3">
+        <div class="flex items-center justify-between text-xs font-medium text-indigo-900 mb-1.5">
+          <span id="enrichment-status-text">Querying Open Library &amp; Google Books...</span>
+          <span id="enrichment-count-text">0 / 0</span>
+        </div>
+        <div class="w-full h-2 bg-indigo-100 rounded-full overflow-hidden">
+          <div id="enrichment-progress-bar" class="h-full bg-indigo-600 rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Filter Tabs & Search Input -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-slate-100">
+        <div class="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Filter catalog records">
+          <button data-filter="all" type="button" class="filter-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white cursor-pointer">
+            All Records (<span id="count-all">0</span>)
+          </button>
+          <button data-filter="attention" type="button" class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+            Needs Attention (<span id="count-attention">0</span>)
+          </button>
+          <button data-filter="duplicates" type="button" class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+            Duplicates (<span id="count-duplicates">0</span>)
+          </button>
+        </div>
+
+        <div class="relative w-full sm:w-72">
+          <input id="search-input" type="search" placeholder="Search title, author, ISBN, DDC..." class="w-full pl-3.5 pr-8 py-1.5 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Interactive Cataloging & Quality Table -->
+    <section aria-label="Book records table" class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-left">
+          <thead class="bg-slate-50 text-slate-600 text-xs font-semibold uppercase tracking-wider">
+            <tr>
+              <th class="py-3 px-3 w-10">
+                <input id="select-all-checkbox" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" aria-label="Select all visible records" />
+              </th>
+              <th class="py-3 px-3 min-w-[140px]">ISBN (020)</th>
+              <th class="py-3 px-3 min-w-[220px]">Title &amp; Subtitle (245)</th>
+              <th class="py-3 px-3 min-w-[165px]">Author (100)</th>
+              <th class="py-3 px-3 min-w-[115px]">Edition (250)</th>
+              <th class="py-3 px-3 min-w-[155px]">Publisher (264)</th>
+              <th class="py-3 px-3 min-w-[85px]">Year</th>
+              <th class="py-3 px-3 min-w-[95px]">DDC (082)</th>
+              <th class="py-3 px-3 min-w-[105px]">LCC (050)</th>
+              <th class="py-3 px-3 min-w-[180px]">Subjects (650)</th>
+              <th class="py-3 px-3 min-w-[75px]">Lang</th>
+              <th class="py-3 px-3 min-w-[115px]">Quality</th>
+              <th class="py-3 px-3 min-w-[210px]">Issues &amp; Notes</th>
+              <th class="py-3 px-3 w-24 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="records-tbody" class="divide-y divide-slate-200 text-sm bg-white">
+            <!-- Populated dynamically by JavaScript -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Empty State -->
+      <div id="empty-state" class="hidden py-14 px-6 text-center">
+        <p class="text-base font-semibold text-slate-800">No matching book records found</p>
+        <p class="text-sm text-slate-500 mt-1">Try clearing your filter or search query, load sample data, or import a CSV/JSON/TXT file.</p>
+      </div>
+    </section>
+
+    <!-- Standards & Export Quick Bar -->
+    <section aria-label="Export formats overview" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Ready for Koha, MarcEdit, DSpace &amp; Repository Workflows</h2>
+          <p class="text-sm text-slate-600 mt-0.5">
+            Preview and download standards-compliant <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">.mrk</span> (MARC21 Mnemonic),
+            <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">.mrc</span> (ISO 2709 Binary MARC),
+            <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">.xml</span> (Dublin Core), or
+            <span class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">.csv</span> (Dublin Core CSV).
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button data-quick-export="mrk" type="button" class="quick-export-btn px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer">
+            Preview MARC21 (.mrk)
+          </button>
+          <button data-quick-export="mrc" type="button" class="quick-export-btn px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer">
+            Preview Binary (.mrc)
+          </button>
+          <button data-quick-export="dc-csv" type="button" class="quick-export-btn px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer">
+            Preview DC CSV (.csv)
+          </button>
+          <button data-quick-export="xlsx" type="button" class="quick-export-btn px-3 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">
+            Export Clean Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <!-- Import Modal (PDF, Excel, CSV, TSV, TXT, JSON + Paste Raw Text) -->
+  <div id="import-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+    <div class="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full shadow-xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 id="import-modal-title" class="text-base font-bold text-slate-900">Import Any Book List (PDF, Excel, CSV, TSV, Raw Text)</h3>
+          <p class="text-xs text-slate-500">No header preparation needed — works even if ISBN, Edition, or DDC are completely missing.</p>
+        </div>
+        <button id="close-import-modal" type="button" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2 cursor-pointer" aria-label="Close import modal">&times;</button>
+      </div>
+      <div class="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">Upload File (.pdf, .xlsx, .xls, .csv, .tsv, .txt, .json)</label>
+          <input id="file-upload-input" type="file" accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt,.json" class="block w-full text-sm text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 border border-slate-300 rounded-xl p-2 cursor-pointer" />
+          <p id="file-parse-status" class="text-xs text-indigo-600 font-medium mt-1.5 hidden"></p>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="paste-raw-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Or Paste Any Unformatted Book List</label>
+            <span class="text-xs text-slate-400">e.g. "The Great Gatsby - F. Scott Fitzgerald (1925)"</span>
+          </div>
+          <textarea id="paste-raw-input" rows="7" placeholder="1. Introduction to Algorithms - Thomas H. Cormen (4th ed., 2022)&#10;2. The Great Gatsby by F. Scott Fitzgerald&#10;3. Clean Code | Robert C. Martin | 2008&#10;4. 978-0307474728, Thinking Fast and Slow, Daniel Kahneman" class="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input id="import-replace-existing" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
+            <span>Replace existing records in workspace</span>
+          </label>
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-indigo-700 cursor-pointer">
+            <input id="import-auto-enrich" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
+            <span>Automatically fetch missing ISBN, Edition &amp; DDC after import</span>
+          </label>
+        </div>
+      </div>
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button id="cancel-import-modal" type="button" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer">Cancel</button>
+        <button id="confirm-import-btn" type="button" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">Import &amp; Auto-Process</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bulk Fill Modal -->
+  <div id="bulk-fill-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="bulk-fill-title">
+    <div class="bg-white rounded-2xl border border-slate-200 max-w-md w-full shadow-xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="bulk-fill-title" class="text-base font-bold text-slate-900">Bulk Fill Field Across Records</h3>
+        <button id="close-bulk-modal" type="button" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2 cursor-pointer" aria-label="Close bulk fill modal">&times;</button>
+      </div>
+      <div class="p-6 space-y-4">
+        <div>
+          <label for="bulk-field-select" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Target Field</label>
+          <select id="bulk-field-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="subjects">Subjects (MARC 650)</option>
+            <option value="ddc">Dewey Decimal / DDC (MARC 082)</option>
+            <option value="lcc">Library of Congress / LCC (MARC 050)</option>
+            <option value="publisher">Publisher (MARC 264)</option>
+            <option value="edition">Edition (MARC 250)</option>
+            <option value="language">Language Code (MARC 008)</option>
+          </select>
+        </div>
+        <div>
+          <label for="bulk-field-value" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Value to Apply</label>
+          <input id="bulk-field-value" type="text" placeholder="e.g. Computer science; General works" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="space-y-1.5 text-xs text-slate-700">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="bulk-only-empty" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
+            <span>Fill only if the cell is currently empty</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="bulk-only-selected" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
+            <span>Apply only to selected rows (unchecked applies to all rows)</span>
+          </label>
+        </div>
+      </div>
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button id="cancel-bulk-modal" type="button" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer">Cancel</button>
+        <button id="confirm-bulk-btn" type="button" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">Apply Value</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Preview & Download Modal -->
+  <div id="export-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full shadow-xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div>
+          <h3 id="export-modal-title" class="text-base font-bold text-slate-900">Export Preview &amp; Download</h3>
+          <p class="text-xs text-slate-500">Review formatted output before saving for Koha, MarcEdit, or DSpace.</p>
+        </div>
+        <button id="close-export-modal" type="button" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2 cursor-pointer" aria-label="Close export modal">&times;</button>
+      </div>
+
+      <div class="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-1.5" id="export-format-tabs">
+            <button data-format="mrk" type="button" class="export-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white cursor-pointer">MARC21 (.mrk)</button>
+            <button data-format="mrc" type="button" class="export-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">ISO 2709 Binary (.mrc)</button>
+            <button data-format="dc-xml" type="button" class="export-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Dublin Core XML (.xml)</button>
+            <button data-format="dc-csv" type="button" class="export-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Dublin Core CSV (.csv)</button>
+            <button data-format="xlsx" type="button" class="export-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Clean Excel (.xlsx)</button>
+          </div>
+
+          <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input id="export-selected-only" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
+            <span>Export selected rows only</span>
+          </label>
+        </div>
+
+        <pre id="export-preview-box" class="w-full h-72 overflow-auto rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs leading-relaxed border border-slate-800"></pre>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <span id="export-record-summary" class="text-xs text-slate-600">0 records prepared</span>
+        <div class="flex items-center gap-2">
+          <button id="copy-export-btn" type="button" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 cursor-pointer">
+            Copy Output
+          </button>
+          <button id="download-export-btn" type="button" class="px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer">
+            Download File
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none" aria-live="polite"></div>
+
+  <script>
+    /**
+     * MetaForge Studio
+     * Created by Shahariar Joy
+     * Self-contained browser application for library metadata cleanup,
+     * auto-enrichment (Open Library + Google Books + fallback catalog),
+     * quality scoring, and MARC21 / Dublin Core export.
+     */
+
+    // =========================================================================
+    // 1. SAMPLE MESSY LIBRARY DATA & BUILT-IN FALLBACK CATALOG
+    // =========================================================================
+    const SAMPLE_MESSY_RECORDS = [
+      {
+        id: 'rec-1',
+        isbn: '978-0262046305',
+        title: '  introduction to algorithms  ',
+        subtitle: 'fourth edition',
+        author: 'CORMEN, THOMAS H.',
+        edition: '',
+        publisher: '  mit press  ',
+        year: 'c2022',
+        ddc: '',
+        lcc: '',
+        subjects: 'Algorithms; computer programming',
+        language: 'eng',
+        selected: false,
+        notes: ''
+      },
+      {
+        id: 'rec-2',
+        isbn: '9780262046305',
+        title: 'Introduction to Algorithms',
+        subtitle: '4th ed.',
+        author: 'Cormen, Thomas H.',
+        edition: '4th ed.',
+        publisher: 'MIT Press',
+        year: '2022',
+        ddc: '005.1',
+        lcc: 'QA76.6',
+        subjects: 'Algorithms; Data structures (Computer science)',
+        language: 'eng',
+        selected: false,
+        notes: ''
+      },
+      {
+        id: 'rec-3',
+        isbn: '',
+        title: 'designing data-intensive applications',
+        subtitle: '',
+        author: 'KLEPPMANN, MARTIN',
+        edition: '',
+        publisher: '',
+        year: '',
+        ddc: '',
+        lcc: '',
+        subjects: '',
+        language: '',
+        selected: false,
+        notes: 'No ISBN or Edition provided'
+      },
+      {
+        id: 'rec-4',
+        isbn: '',
+        title: 'clean architecture',
+        subtitle: '',
+        author: 'MARTIN, ROBERT C.',
+        edition: '',
+        publisher: 'prentice hall',
+        year: '2017',
+        ddc: '',
+        lcc: '',
+        subjects: '',
+        language: 'eng',
+        selected: false,
+        notes: 'Missing ISBN & DDC'
+      },
+      {
+        id: 'rec-5',
+        isbn: '',
+        title: 'the great gatsby',
+        subtitle: '',
+        author: 'f. scott fitzgerald',
+        edition: '',
+        publisher: '',
+        year: '1925',
+        ddc: '',
+        lcc: '',
+        subjects: '',
+        language: 'en',
+        selected: false,
+        notes: 'Title & Author only'
+      },
+      {
+        id: 'rec-6',
+        isbn: '978-0307474728',
+        title: 'thinking, fast and slow',
+        subtitle: '',
+        author: 'KAHNEMAN, DANIEL',
+        edition: '',
+        publisher: 'farrar, straus and giroux',
+        year: '2011',
+        ddc: '',
+        lcc: '',
+        subjects: 'Decision making; Cognitive psychology',
+        language: 'eng',
+        selected: false,
+        notes: ''
+      }
+    ];
+
+    // Built-in international catalog dictionary for offline / rate-limited / title-only fallback enrichment
+    const FALLBACK_CATALOG = {
+      '9780262046305': {
+        isbn: '9780262046305',
+        title: 'Introduction to Algorithms',
+        subtitle: 'Fourth Edition',
+        author: 'Thomas H. Cormen',
+        edition: '4th ed.',
+        publisher: 'MIT Press',
+        year: '2022',
+        ddc: '005.1',
+        lcc: 'QA76.6',
+        subjects: ['Algorithms', 'Data structures (Computer science)', 'Computer programming'],
+        language: 'eng'
+      },
+      '9781491950357': {
+        isbn: '9781491950357',
+        title: 'Designing Data-Intensive Applications',
+        subtitle: 'The Big Ideas Behind Reliable, Scalable, and Maintainable Systems',
+        author: 'Martin Kleppmann',
+        edition: '1st ed.',
+        publisher: "O'Reilly Media",
+        year: '2017',
+        ddc: '005.74',
+        lcc: 'QA76.9.D3',
+        subjects: ['Database management', 'Electronic data processing', 'System design'],
+        language: 'eng'
+      },
+      '9780132350884': {
+        isbn: '9780132350884',
+        title: 'Clean Code',
+        subtitle: 'A Handbook of Agile Software Craftsmanship',
+        author: 'Robert C. Martin',
+        edition: '1st ed.',
+        publisher: 'Prentice Hall',
+        year: '2008',
+        ddc: '005.1',
+        lcc: 'QA76.76.C65',
+        subjects: ['Computer programming', 'Software engineering', 'Agile software development'],
+        language: 'eng'
+      },
+      '9780134494166': {
+        isbn: '9780134494166',
+        title: 'Clean Architecture',
+        subtitle: "A Craftsman's Guide to Software Structure and Design",
+        author: 'Robert C. Martin',
+        edition: '1st ed.',
+        publisher: 'Prentice Hall',
+        year: '2017',
+        ddc: '005.12',
+        lcc: 'QA76.76.D47',
+        subjects: ['Software architecture', 'Computer programming'],
+        language: 'eng'
+      },
+      '9780743273565': {
+        isbn: '9780743273565',
+        title: 'The Great Gatsby',
+        subtitle: '',
+        author: 'F. Scott Fitzgerald',
+        edition: 'Scribner trade pbk. ed.',
+        publisher: 'Scribner',
+        year: '1925',
+        ddc: '813.52',
+        lcc: 'PS3511.I9',
+        subjects: ['American fiction', 'Rich people -- Fiction', 'Long Island (N.Y.) -- Fiction'],
+        language: 'eng'
+      },
+      '9780307474728': {
+        isbn: '9780307474728',
+        title: 'Thinking, Fast and Slow',
+        subtitle: 'A Guide to Human Judgment and Decision-Making',
+        author: 'Daniel Kahneman',
+        edition: '1st pbk. ed.',
+        publisher: 'Farrar, Straus and Giroux',
+        year: '2011',
+        ddc: '153.42',
+        lcc: 'BF441',
+        subjects: ['Decision making', 'Thought and thinking', 'Cognitive psychology'],
+        language: 'eng'
+      },
+      '9780134685991': {
+        isbn: '9780134685991',
+        title: 'Effective Java',
+        subtitle: 'Best Practices for the Java Platform',
+        author: 'Joshua Bloch',
+        edition: '3rd ed.',
+        publisher: 'Addison-Wesley',
+        year: '2018',
+        ddc: '005.133',
+        lcc: 'QA76.73.J38',
+        subjects: ['Java (Computer program language)', 'Object-oriented programming'],
+        language: 'eng'
+      },
+      '9780201616224': {
+        isbn: '9780201616224',
+        title: 'The Pragmatic Programmer',
+        subtitle: 'Your Journey to Mastery',
+        author: 'Andrew Hunt',
+        edition: '20th Anniversary ed.',
+        publisher: 'Addison-Wesley',
+        year: '1999',
+        ddc: '005.1',
+        lcc: 'QA76.76.D47',
+        subjects: ['Computer programming', 'Software engineering'],
+        language: 'eng'
+      }
+    };
+
+    // Keyword-to-DDC/LCC heuristic table when external APIs lack classification numbers
+    const SUBJECT_DDC_HEURISTICS = [
+      { keywords: ['algorithm', 'programming', 'software', 'computer', 'coding', 'java', 'python', 'javascript', 'web'], ddc: '005.1', lcc: 'QA76.6' },
+      { keywords: ['database', 'data-intensive', 'data science', 'machine learning', 'artificial intelligence', 'ai'], ddc: '005.74', lcc: 'QA76.9.D3' },
+      { keywords: ['psychology', 'thinking', 'cognitive', 'decision making', 'mind', 'behavior'], ddc: '153.4', lcc: 'BF441' },
+      { keywords: ['philosophy', 'ethics', 'logic', 'metaphysics'], ddc: '100', lcc: 'B72' },
+      { keywords: ['religion', 'theology', 'islam', 'christianity', 'buddhism', 'hinduism'], ddc: '200', lcc: 'BL48' },
+      { keywords: ['economics', 'finance', 'business', 'management', 'marketing', 'entrepreneurship'], ddc: '330', lcc: 'HB171' },
+      { keywords: ['law', 'legal', 'constitution', 'human rights'], ddc: '340', lcc: 'K100' },
+      { keywords: ['education', 'teaching', 'pedagogy', 'curriculum', 'library'], ddc: '370', lcc: 'LB1025' },
+      { keywords: ['mathematics', 'calculus', 'algebra', 'statistics', 'geometry'], ddc: '510', lcc: 'QA37' },
+      { keywords: ['physics', 'quantum', 'relativity', 'mechanics'], ddc: '530', lcc: 'QC21' },
+      { keywords: ['chemistry', 'organic chemistry', 'biochemistry'], ddc: '540', lcc: 'QD31' },
+      { keywords: ['biology', 'genetics', 'evolution', 'ecology', 'botany'], ddc: '570', lcc: 'QH308' },
+      { keywords: ['medicine', 'health', 'clinical', 'nursing', 'anatomy', 'surgery'], ddc: '610', lcc: 'R129' },
+      { keywords: ['engineering', 'electrical', 'mechanical', 'civil'], ddc: '620', lcc: 'TA145' },
+      { keywords: ['art', 'architecture', 'design', 'photography', 'music'], ddc: '700', lcc: 'N7425' },
+      { keywords: ['fiction', 'novel', 'literature', 'poetry', 'drama', 'gatsby', 'stories'], ddc: '813', lcc: 'PN45' },
+      { keywords: ['history', 'world war', 'civilization', 'biography', 'historical'], ddc: '909', lcc: 'D21' }
+    ];
+
+    function inferClassificationFromText(title, subjects) {
+      const combined = `${title || ''} ${subjects || ''}`.toLowerCase();
+      for (const entry of SUBJECT_DDC_HEURISTICS) {
+        if (entry.keywords.some((kw) => combined.includes(kw))) {
+          return { ddc: entry.ddc, lcc: entry.lcc };
+        }
+      }
+      return { ddc: '', lcc: '' };
+    }
+
+    function normalizeEdition(raw) {
+      const str = String(raw || '').trim();
+      if (!str) return '';
+      const numMatch = str.match(/\b(\d+)(?:st|nd|rd|th)?\s*(?:ed(?:ition)?\.?)?\b/i);
+      if (numMatch) {
+        const n = parseInt(numMatch[1], 10);
+        const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+        return `${n}${suffix} ed.`;
+      }
+      if (/first/i.test(str)) return '1st ed.';
+      if (/second/i.test(str)) return '2nd ed.';
+      if (/third/i.test(str)) return '3rd ed.';
+      if (/fourth/i.test(str)) return '4th ed.';
+      if (/fifth/i.test(str)) return '5th ed.';
+      return str;
+    }
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      records: [],
+      filter: 'all', // 'all' | 'attention' | 'duplicates'
+      searchQuery: '',
+      authorLastFirst: false, // false = First Last, true = Last, First
+      exportFormat: 'mrk' // 'mrk' | 'mrc' | 'dc-xml' | 'dc-csv'
+    };
+
+    // =========================================================================
+    // 3. TOAST & UTILITY HELPERS
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colorMap = {
+        info: 'bg-slate-900 text-white border-slate-700',
+        success: 'bg-emerald-700 text-white border-emerald-600',
+        warning: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-rose-700 text-white border-rose-600'
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium shadow-lg transition-all duration-200 ${colorMap[type] || colorMap.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-1');
+        setTimeout(() => toast.remove(), 220);
+      }, 3200);
+    }
+
+    function generateId() {
+      return 'rec-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function normalizeIsbn(raw) {
+      if (!raw) return '';
+      return String(raw).replace(/[^0-9Xx]/g, '').toUpperCase();
+    }
+
+    function extractYear(raw) {
+      if (!raw) return '';
+      const str = String(raw).trim();
+      const match = str.match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+      return match ? match[1] : str.replace(/[^0-9]/g, '').slice(0, 4);
+    }
+
+    function normalizeLanguage(raw) {
+      const val = String(raw || '').trim().toLowerCase();
+      if (!val) return '';
+      const map = {
+        en: 'eng',
+        english: 'eng',
+        eng: 'eng',
+        fr: 'fre',
+        french: 'fre',
+        de: 'ger',
+        german: 'ger',
+        es: 'spa',
+        spanish: 'spa',
+        ar: 'ara',
+        arabic: 'ara',
+        bn: 'ben',
+        bengali: 'ben'
+      };
+      return map[val] || val.slice(0, 3);
+    }
+
+    function toTitleCaseSmart(str) {
+      if (!str) return '';
+      const minorWords = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'for', 'nor', 'on', 'at', 'to', 'by', 'in', 'of']);
+      return str
+        .trim()
+        .replace(/\s+/g, ' ')
+        .split(' ')
+        .map((word, idx) => {
+          const lower = word.toLowerCase();
+          if (idx > 0 && minorWords.has(lower)) return lower;
+          if (/^[A-Z0-9]{2,}$/.test(word)) return word;
+          return lower.charAt(0).toUpperCase() + lower.slice(1);
+        })
+        .join(' ');
+    }
+
+    function formatAuthorName(rawAuthor, lastFirstMode = false) {
+      const cleaned = String(rawAuthor || '').trim().replace(/\s+/g, ' ');
+      if (!cleaned) return '';
+
+      let firstLast = cleaned;
+      if (cleaned.includes(',')) {
+        const parts = cleaned.split(',');
+        const last = parts[0].trim();
+        const rest = parts.slice(1).join(',').trim();
+        firstLast = rest ? `${rest} ${last}` : last;
+      }
+
+      firstLast = firstLast
+        .split(' ')
+        .map((token) => {
+          if (/^[A-Z]\.$/.test(token)) return token.toUpperCase();
+          const lower = token.toLowerCase();
+          return lower.charAt(0).toUpperCase() + lower.slice(1);
+        })
+        .join(' ');
+
+      if (!lastFirstMode) {
+        return firstLast;
+      }
+
+      const nameTokens = firstLast.split(' ');
+      if (nameTokens.length >= 2) {
+        const surname = nameTokens.pop();
+        return `${surname}, ${nameTokens.join(' ')}`;
+      }
+      return firstLast;
+    }
+
+    function normalizeSubjects(rawSubjects) {
+      if (!rawSubjects) return '';
+      const arr = Array.isArray(rawSubjects)
+        ? rawSubjects
+        : String(rawSubjects).split(/[;|]/);
+      const unique = [];
+      const seen = new Set();
+      arr.forEach((item) => {
+        const formatted = toTitleCaseSmart(String(item).trim());
+        if (formatted) {
+          const key = formatted.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            unique.push(formatted);
+          }
+        }
+      });
+      return unique.join('; ');
+    }
+
+    // =========================================================================
+    // 4. CLEANUP, DUPLICATE DETECTION & QUALITY SCORING ENGINE
+    // =========================================================================
+    function cleanSingleRecord(rec, lastFirstMode = state.authorLastFirst) {
+      const inferred = (!rec.ddc || !rec.lcc) ? inferClassificationFromText(rec.title, rec.subjects) : { ddc: '', lcc: '' };
+      return {
+        ...rec,
+        isbn: normalizeIsbn(rec.isbn),
+        title: toTitleCaseSmart(rec.title),
+        subtitle: toTitleCaseSmart(rec.subtitle),
+        author: formatAuthorName(rec.author, lastFirstMode),
+        edition: normalizeEdition(rec.edition),
+        publisher: toTitleCaseSmart(rec.publisher),
+        year: extractYear(rec.year),
+        ddc: String(rec.ddc || '').trim() || inferred.ddc,
+        lcc: String(rec.lcc || '').trim().toUpperCase() || inferred.lcc,
+        subjects: normalizeSubjects(rec.subjects),
+        language: normalizeLanguage(rec.language)
+      };
+    }
+
+    function detectDuplicates(records) {
+      const isbnGroups = new Map();
+      const titleAuthorGroups = new Map();
+
+      records.forEach((rec) => {
+        const cleanIsbn = normalizeIsbn(rec.isbn);
+        if (cleanIsbn.length >= 10) {
+          if (!isbnGroups.has(cleanIsbn)) isbnGroups.set(cleanIsbn, []);
+          isbnGroups.get(cleanIsbn).push(rec.id);
+        }
+
+        const normTitle = String(rec.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const normAuthor = String(rec.author || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (normTitle.length >= 4) {
+          const key = `${normTitle}::${normAuthor}`;
+          if (!titleAuthorGroups.has(key)) titleAuthorGroups.set(key, []);
+          titleAuthorGroups.get(key).push(rec.id);
+        }
+      });
+
+      const duplicateMap = new Map(); // id -> reason
+      isbnGroups.forEach((ids, isbn) => {
+        if (ids.length > 1) {
+          ids.forEach((id) => duplicateMap.set(id, `Duplicate ISBN (${isbn})`));
+        }
+      });
+      titleAuthorGroups.forEach((ids) => {
+        if (ids.length > 1) {
+          ids.forEach((id) => {
+            if (!duplicateMap.has(id)) {
+              duplicateMap.set(id, 'Duplicate Title & Author');
+            }
+          });
+        }
+      });
+
+      return duplicateMap;
+    }
+
+    function evaluateRecordQuality(rec, duplicateReason = '') {
+      let score = 0;
+      const issues = [];
+
+      // 1. Core Title (25 pts) -> MARC 245 / DC title
+      if (rec.title && rec.title.trim().length > 1) {
+        score += 25;
+      } else {
+        issues.push('Missing Title (245)');
+      }
+
+      // 2. Author / Creator (20 pts) -> MARC 100 / DC creator
+      if (rec.author && rec.author.trim().length > 1) {
+        score += 20;
+      } else {
+        issues.push('Missing Author (100)');
+      }
+
+      // 3. Publication Date & Publisher (20 pts) -> MARC 264 / DC date & publisher
+      const hasYear = /^\d{4}$/.test(String(rec.year || '').trim());
+      const hasPub = Boolean(rec.publisher && rec.publisher.trim().length > 1);
+      if (hasYear && hasPub) {
+        score += 20;
+      } else if (hasYear || hasPub) {
+        score += 10;
+        issues.push(!hasYear ? 'Missing Year (264$c)' : 'Missing Publisher (264$b)');
+      } else {
+        issues.push('Missing Publisher & Year');
+      }
+
+      // 4. Standard Identifier ISBN (15 pts) -> MARC 020 / DC identifier
+      const cleanIsbn = normalizeIsbn(rec.isbn);
+      if (cleanIsbn.length === 10 || cleanIsbn.length === 13) {
+        score += 15;
+      } else {
+        issues.push('Missing ISBN (020)');
+      }
+
+      // 5. Classification or Subject (20 pts) -> MARC 082 / 050 / 650 / DC subject
+      const hasClass = Boolean((rec.ddc && rec.ddc.trim()) || (rec.lcc && rec.lcc.trim()));
+      const hasSubject = Boolean(rec.subjects && rec.subjects.trim());
+      if (hasClass && hasSubject) {
+        score += 20;
+      } else if (hasClass || hasSubject) {
+        score += 12;
+        issues.push(!hasClass ? 'Missing DDC (082) / LCC (050)' : 'Missing Subject (650)');
+      } else {
+        issues.push('Missing Classification & Subject');
+      }
+
+      if (duplicateReason) {
+        issues.unshift(duplicateReason);
+      }
+
+      return {
+        score: Math.min(100, score),
+        issues,
+        needsAttention: score < 80 || Boolean(duplicateReason)
+      };
+    }
+
+    // =========================================================================
+    // 5. ISBN & TITLE-FIRST AUTO-ENRICHMENT (OPEN LIBRARY + GOOGLE BOOKS + FALLBACK)
+    // =========================================================================
+    function findInFallbackCatalog(cleanIsbn, title, author) {
+      if (cleanIsbn && FALLBACK_CATALOG[cleanIsbn]) {
+        return FALLBACK_CATALOG[cleanIsbn];
+      }
+      const normT = String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const normA = String(author || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (normT.length < 4) return null;
+
+      for (const item of Object.values(FALLBACK_CATALOG)) {
+        const itemT = item.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const itemA = item.author.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (itemT.includes(normT) || normT.includes(itemT)) {
+          if (!normA || itemA.includes(normA) || normA.includes(itemA)) {
+            return item;
+          }
+        }
+      }
+      return null;
+    }
+
+    async function fetchMetadataForRecord(rec) {
+      const cleanIsbn = normalizeIsbn(rec.isbn);
+      let enriched = null;
+
+      // Step A: Open Library Books API by ISBN (if ISBN exists)
+      if (cleanIsbn) {
+        try {
+          const url = `https://openlibrary.org/api/books?bibkeys=ISBN:${encodeURIComponent(cleanIsbn)}&jscmd=data&format=json`;
+          const resp = await fetch(url);
+          if (resp.ok) {
+            const data = await resp.json();
+            const book = data[`ISBN:${cleanIsbn}`];
+            if (book) {
+              const subjects = Array.isArray(book.subjects)
+                ? book.subjects.slice(0, 4).map((s) => (typeof s === 'string' ? s : s.name))
+                : [];
+              const ddcList = book.classifications?.dewey_decimal_class || [];
+              const lccList = book.classifications?.lc_classification || [];
+              enriched = {
+                isbn: cleanIsbn,
+                title: book.title || '',
+                subtitle: book.subtitle || '',
+                author: Array.isArray(book.authors) && book.authors[0] ? book.authors[0].name : '',
+                edition: book.edition_name || '',
+                publisher: Array.isArray(book.publishers) && book.publishers[0] ? book.publishers[0].name : '',
+                year: extractYear(book.publish_date || ''),
+                ddc: ddcList[0] || '',
+                lcc: lccList[0] || '',
+                subjects: subjects.join('; '),
+                language: 'eng'
+              };
+            }
+          }
+        } catch (_err) {
+          // Graceful fallback handled below
+        }
+      }
+
+      // Step B: Open Library Search API by Title + Author (critical when ISBN is missing!)
+      if ((!enriched || !enriched.isbn || !enriched.ddc) && rec.title && rec.title.trim().length > 2) {
+        try {
+          const params = new URLSearchParams({ title: rec.title.trim(), limit: '1' });
+          if (rec.author && rec.author.trim()) {
+            params.set('author', rec.author.trim());
+          }
+          const searchUrl = `https://openlibrary.org/search.json?${params.toString()}`;
+          const sResp = await fetch(searchUrl);
+          if (sResp.ok) {
+            const sData = await sResp.json();
+            const doc = sData.docs?.[0];
+            if (doc) {
+              const foundIsbn = Array.isArray(doc.isbn)
+                ? (doc.isbn.find((x) => String(x).replace(/[^0-9]/g, '').length === 13) || doc.isbn[0] || '')
+                : '';
+              const ddcVal = Array.isArray(doc.ddc) ? doc.ddc[0] : '';
+              const lccVal = Array.isArray(doc.lcc) ? doc.lcc[0] : '';
+              const subjList = Array.isArray(doc.subject) ? doc.subject.slice(0, 4).join('; ') : '';
+              enriched = {
+                isbn: enriched?.isbn || normalizeIsbn(foundIsbn),
+                title: enriched?.title || doc.title || '',
+                subtitle: enriched?.subtitle || doc.subtitle || '',
+                author: enriched?.author || (Array.isArray(doc.author_name) ? doc.author_name[0] : ''),
+                edition: enriched?.edition || (doc.edition_count > 1 ? `${doc.edition_count} editions` : '1st ed.'),
+                publisher: enriched?.publisher || (Array.isArray(doc.publisher) ? doc.publisher[0] : ''),
+                year: enriched?.year || String(doc.first_publish_year || ''),
+                ddc: enriched?.ddc || ddcVal,
+                lcc: enriched?.lcc || lccVal,
+                subjects: enriched?.subjects || subjList,
+                language: enriched?.language || (Array.isArray(doc.language) ? doc.language[0] : 'eng')
+              };
+            }
+          }
+        } catch (_err) {
+          // Graceful fallback handled below
+        }
+      }
+
+      // Step C: Google Books API by ISBN or Title+Author
+      if (!enriched || !enriched.publisher || !enriched.isbn || !enriched.subjects) {
+        try {
+          const query = cleanIsbn
+            ? `isbn:${encodeURIComponent(cleanIsbn)}`
+            : `intitle:${encodeURIComponent(rec.title || '')}${rec.author ? `+inauthor:${encodeURIComponent(rec.author)}` : ''}`;
+          if (query.trim().length > 4) {
+            const gUrl = `https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=1`;
+            const gResp = await fetch(gUrl);
+            if (gResp.ok) {
+              const gData = await gResp.json();
+              const item = gData.items?.[0]?.volumeInfo;
+              if (item) {
+                const identifiers = item.industryIdentifiers || [];
+                const foundIsbn =
+                  identifiers.find((x) => x.type === 'ISBN_13')?.identifier ||
+                  identifiers.find((x) => x.type === 'ISBN_10')?.identifier ||
+                  '';
+                enriched = {
+                  isbn: cleanIsbn || enriched?.isbn || normalizeIsbn(foundIsbn),
+                  title: enriched?.title || item.title || '',
+                  subtitle: enriched?.subtitle || item.subtitle || '',
+                  author: enriched?.author || (Array.isArray(item.authors) ? item.authors[0] : ''),
+                  edition: enriched?.edition || item.contentVersion || '',
+                  publisher: enriched?.publisher || item.publisher || '',
+                  year: enriched?.year || extractYear(item.publishedDate || ''),
+                  ddc: enriched?.ddc || '',
+                  lcc: enriched?.lcc || '',
+                  subjects: enriched?.subjects || (Array.isArray(item.categories) ? item.categories.join('; ') : ''),
+                  language: enriched?.language || normalizeLanguage(item.language || 'eng')
+                };
+              }
+            }
+          }
+        } catch (_err) {
+          // Graceful fallback handled below
+        }
+      }
+
+      // Step D: Built-in catalog dictionary & subject-to-DDC inference fallback
+      const fallbackItem = findInFallbackCatalog(cleanIsbn, rec.title, rec.author);
+      if (fallbackItem) {
+        enriched = {
+          isbn: cleanIsbn || enriched?.isbn || fallbackItem.isbn,
+          title: enriched?.title || fallbackItem.title,
+          subtitle: enriched?.subtitle || fallbackItem.subtitle,
+          author: enriched?.author || fallbackItem.author,
+          edition: enriched?.edition || fallbackItem.edition,
+          publisher: enriched?.publisher || fallbackItem.publisher,
+          year: enriched?.year || fallbackItem.year,
+          ddc: enriched?.ddc || fallbackItem.ddc,
+          lcc: enriched?.lcc || fallbackItem.lcc,
+          subjects: enriched?.subjects || fallbackItem.subjects.join('; '),
+          language: enriched?.language || fallbackItem.language
+        };
+      }
+
+      const inferredClass = inferClassificationFromText(
+        rec.title || enriched?.title || '',
+        rec.subjects || enriched?.subjects || ''
+      );
+
+      if (!enriched && !inferredClass.ddc) {
+        return { updated: false, record: rec };
+      }
+
+      const merged = {
+        ...rec,
+        isbn: rec.isbn ? normalizeIsbn(rec.isbn) : normalizeIsbn(enriched?.isbn || ''),
+        title: rec.title && rec.title.trim() ? toTitleCaseSmart(rec.title) : toTitleCaseSmart(enriched?.title || ''),
+        subtitle: rec.subtitle && rec.subtitle.trim() ? toTitleCaseSmart(rec.subtitle) : toTitleCaseSmart(enriched?.subtitle || ''),
+        author: rec.author && rec.author.trim() ? formatAuthorName(rec.author, state.authorLastFirst) : formatAuthorName(enriched?.author || '', state.authorLastFirst),
+        edition: rec.edition && rec.edition.trim() ? normalizeEdition(rec.edition) : normalizeEdition(enriched?.edition || ''),
+        publisher: rec.publisher && rec.publisher.trim() ? toTitleCaseSmart(rec.publisher) : toTitleCaseSmart(enriched?.publisher || ''),
+        year: /^\d{4}$/.test(String(rec.year || '').trim()) ? rec.year.trim() : (extractYear(enriched?.year || '') || rec.year),
+        ddc: rec.ddc && rec.ddc.trim() ? rec.ddc.trim() : (String(enriched?.ddc || '').trim() || inferredClass.ddc),
+        lcc: rec.lcc && rec.lcc.trim() ? rec.lcc.trim().toUpperCase() : (String(enriched?.lcc || '').trim().toUpperCase() || inferredClass.lcc),
+        subjects: rec.subjects && rec.subjects.trim() ? normalizeSubjects(rec.subjects) : normalizeSubjects(enriched?.subjects || ''),
+        language: rec.language && rec.language.trim() ? normalizeLanguage(rec.language) : normalizeLanguage(enriched?.language || 'eng')
+      };
+
+      const changed = JSON.stringify(merged) !== JSON.stringify(rec);
+      return {
+        updated: changed,
+        record: changed ? { ...merged, notes: 'Enriched via Title/ISBN lookup' } : rec
+      };
+    }
+
+    async function runBatchEnrichment(targetIds) {
+      if (!targetIds.length) {
+        showToast('Please select at least one record or use "Fetch Metadata (All Rows)".', 'warning');
+        return;
+      }
+
+      const progressWrap = document.getElementById('enrichment-progress-wrap');
+      const statusText = document.getElementById('enrichment-status-text');
+      const countText = document.getElementById('enrichment-count-text');
+      const bar = document.getElementById('enrichment-progress-bar');
+
+      progressWrap.classList.remove('hidden');
+      let updatedCount = 0;
+
+      for (let i = 0; i < targetIds.length; i++) {
+        const id = targetIds[i];
+        const idx = state.records.findIndex((r) => r.id === id);
+        if (idx === -1) continue;
+
+        const current = state.records[idx];
+        statusText.textContent = `Fetching metadata for "${current.title || current.isbn || 'Record'}"...`;
+        countText.textContent = `${i + 1} / ${targetIds.length}`;
+        bar.style.width = `${Math.round(((i + 1) / targetIds.length) * 100)}%`;
+
+        const result = await fetchMetadataForRecord(current);
+        if (result.updated) {
+          state.records[idx] = result.record;
+          updatedCount++;
+        }
+      }
+
+      renderAll();
+      setTimeout(() => {
+        progressWrap.classList.add('hidden');
+        bar.style.width = '0%';
+      }, 700);
+
+      showToast(`Enrichment complete: ${updatedCount} of ${targetIds.length} record(s) updated.`, 'success');
+    }
+
+    // =========================================================================
+    // 6. SMART HEADERLESS & MULTI-FORMAT PARSING (PDF, EXCEL, CSV, RAW TEXT)
+    // =========================================================================
+    const HEADER_ALIASES = {
+      isbn: ['isbn', 'isbn13', 'isbn10', 'isbn-13', 'isbn-10', 'identifier', 'bookid', 'code', 'barcode'],
+      title: ['title', 'booktitle', 'bookname', 'name', 'heading', 'work', 'publication'],
+      subtitle: ['subtitle', 'sub-title', 'secondtitle'],
+      author: ['author', 'authors', 'writer', 'creator', 'by', 'editor', 'authorname'],
+      edition: ['edition', 'ed', 'version', 'printing'],
+      publisher: ['publisher', 'pub', 'press', 'imprint', 'publicationhouse'],
+      year: ['year', 'pubyear', 'publicationyear', 'date', 'published', 'copyright'],
+      ddc: ['ddc', 'dewey', 'callno', 'callnumber', 'class', 'classification', 'classno'],
+      lcc: ['lcc', 'lc', 'loc', 'congress'],
+      subjects: ['subjects', 'subject', 'topic', 'topics', 'category', 'categories', 'genre', 'keywords'],
+      language: ['language', 'lang', 'locale']
+    };
+
+    function mapHeaderName(rawHeader) {
+      const normalized = String(rawHeader || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!normalized) return null;
+      for (const [canonical, aliases] of Object.entries(HEADER_ALIASES)) {
+        if (aliases.includes(normalized)) return canonical;
+      }
+      return null;
+    }
+
+    /**
+     * Intelligently parses a single unformatted line of text (e.g. from PDF or pasted list)
+     * such as: "1. The Great Gatsby - F. Scott Fitzgerald (1925)" or "Clean Code by Robert C. Martin"
+     */
+    function parseUnstructuredBookLine(rawLine) {
+      let line = String(rawLine || '').trim();
+      // Remove leading bullet or numbering like "1.", "12)", "[3]", "-"
+      line = line.replace(/^\s*(?:\[\d+\]|\d+[.)\]]|[-•*])\s+/, '').trim();
+      if (!line || line.length < 3) return null;
+
+      // Skip obvious PDF page numbers or header banners
+      if (/^(page\s+\d+|\d+\s+of\s+\d+|table\s+of\s+contents|book\s+list|library\s+catalog)$/i.test(line)) {
+        return null;
+      }
+
+      let isbn = '';
+      let year = '';
+      let edition = '';
+      let ddc = '';
+      let author = '';
+      let title = line;
+
+      // Extract ISBN-13 or ISBN-10 anywhere in the line
+      const isbnMatch = line.match(/\b(?:ISBN(?:-1[03])?:?\s*)?((?:97[89][-\s]?)?[0-9]{9}[0-9Xx])\b/i);
+      if (isbnMatch) {
+        isbn = normalizeIsbn(isbnMatch[1]);
+        title = title.replace(isbnMatch[0], ' ');
+      }
+
+      // Extract Edition like "(4th ed.)", "2nd Edition", "3rd ed"
+      const edMatch = title.match(/\b(\d+(?:st|nd|rd|th)\s+ed(?:ition)?\.?|first\s+edition|second\s+edition|third\s+edition|fourth\s+edition)\b/i);
+      if (edMatch) {
+        edition = normalizeEdition(edMatch[1]);
+        title = title.replace(edMatch[0], ' ');
+      }
+
+      // Extract 4-digit publication year (1800-2029)
+      const yearMatch = title.match(/[\[(,;\s]?(1[89]\d{2}|20[0-2]\d)[\]),;\s]?/);
+      if (yearMatch) {
+        year = yearMatch[1];
+        title = title.replace(yearMatch[0], ' ');
+      }
+
+      // Extract DDC-like pattern if explicitly tagged e.g. "DDC 005.1"
+      const ddcMatch = title.match(/\bDDC[:\s]*(\d{3}(?:\.\d+)?)\b/i);
+      if (ddcMatch) {
+        ddc = ddcMatch[1];
+        title = title.replace(ddcMatch[0], ' ');
+      }
+
+      // Clean leftover empty parentheses or trailing punctuation
+      title = title.replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
+
+      // Split Title and Author by common patterns: "Title by Author" or "Title - Author" or "Title / Author"
+      const bySplit = title.match(/^(.+?)\s+(?:by|written\s+by)\s+(.+)$/i);
+      const dashSplit = title.match(/^(.+?)\s+(?:[-–—|\/])\s+(.+)$/);
+
+      if (bySplit) {
+        title = bySplit[1].trim();
+        author = bySplit[2].trim();
+      } else if (dashSplit) {
+        title = dashSplit[1].trim();
+        author = dashSplit[2].trim();
+      }
+
+      title = title.replace(/^["']|["']$/g, '').replace(/[,;:\-]+$/, '').trim();
+      author = author.replace(/^["']|["']$/g, '').replace(/[,;:\-]+$/, '').trim();
+
+      if (!title) return null;
+
+      return {
+        id: generateId(),
+        isbn,
+        title,
+        subtitle: '',
+        author,
+        edition,
+        publisher: '',
+        year,
+        ddc,
+        lcc: '',
+        subjects: '',
+        language: 'eng',
+        selected: false,
+        notes: 'Smart-parsed'
+      };
+    }
+
+    /**
+     * Infers fields for a headerless delimited row (e.g., CSV/Excel without column headers)
+     */
+    function inferFieldsFromHeaderlessCells(cells) {
+      const rec = {
+        id: generateId(),
+        isbn: '',
+        title: '',
+        subtitle: '',
+        author: '',
+        edition: '',
+        publisher: '',
+        year: '',
+        ddc: '',
+        lcc: '',
+        subjects: '',
+        language: 'eng',
+        selected: false,
+        notes: 'Auto-mapped (no headers)'
+      };
+
+      const remainingText = [];
+
+      cells.forEach((rawCell) => {
+        const cell = String(rawCell || '').trim();
+        if (!cell) return;
+
+        // Skip pure serial numbers like "1", "2", "105"
+        if (/^\d{1,4}$/.test(cell) && !(Number(cell) >= 1800 && Number(cell) <= 2029)) {
+          return;
+        }
+
+        const digitsOnly = normalizeIsbn(cell);
+        if (!rec.isbn && (digitsOnly.length === 10 || digitsOnly.length === 13) && /^\d/.test(digitsOnly)) {
+          rec.isbn = digitsOnly;
+          return;
+        }
+
+        if (!rec.year && /^(?:c\.?\s*)?(1[89]\d{2}|20[0-2]\d)$/i.test(cell)) {
+          rec.year = extractYear(cell);
+          return;
+        }
+
+        if (!rec.ddc && /^\d{3}(?:\.\d+)?$/.test(cell)) {
+          rec.ddc = cell;
+          return;
+        }
+
+        if (!rec.edition && /\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth)\s+ed/i.test(cell)) {
+          rec.edition = normalizeEdition(cell);
+          return;
+        }
+
+        remainingText.push(cell);
+      });
+
+      if (remainingText.length >= 1) rec.title = remainingText[0];
+      if (remainingText.length >= 2) rec.author = remainingText[1];
+      if (remainingText.length >= 3) rec.publisher = remainingText[2];
+      if (remainingText.length >= 4) rec.subjects = remainingText.slice(3).join('; ');
+
+      return rec.title ? rec : null;
+    }
+
+    function rowsArrayToRecords(rows2D) {
+      const nonEmptyRows = rows2D
+        .map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '').trim()) : [String(r ?? '').trim()]))
+        .filter((r) => r.some((cell) => cell.length > 0));
+
+      if (!nonEmptyRows.length) return [];
+
+      // Check if first row contains recognizable headers
+      const firstRowMapped = nonEmptyRows[0].map(mapHeaderName);
+      const headerMatches = firstRowMapped.filter(Boolean).length;
+
+      if (headerMatches >= 1) {
+        return nonEmptyRows.slice(1).map((row) => {
+          const rec = {
+            id: generateId(),
+            isbn: '',
+            title: '',
+            subtitle: '',
+            author: '',
+            edition: '',
+            publisher: '',
+            year: '',
+            ddc: '',
+            lcc: '',
+            subjects: '',
+            language: 'eng',
+            selected: false,
+            notes: 'Imported'
+          };
+          firstRowMapped.forEach((fieldKey, idx) => {
+            if (fieldKey && row[idx]) {
+              rec[fieldKey] = row[idx];
+            }
+          });
+          return rec;
+        }).filter((r) => r.title || r.isbn);
+      }
+
+      // Headerless rows: either multi-column or single-line text
+      return nonEmptyRows
+        .map((row) => {
+          const filledCells = row.filter((c) => c.length > 0);
+          if (filledCells.length <= 1) {
+            return parseUnstructuredBookLine(filledCells[0] || '');
+          }
+          return inferFieldsFromHeaderlessCells(filledCells);
+        })
+        .filter(Boolean);
+    }
+
+    function parseDelimitedLine(line, delimiter) {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === delimiter && !inQuotes) {
+          result.push(current.trim());
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      result.push(current.trim());
+      return result;
+    }
+
+    function parseRawInputToRecords(rawText) {
+      const trimmed = String(rawText || '').trim();
+      if (!trimmed) return [];
+
+      // Try JSON array or object first
+      if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.records) ? parsed.records : [parsed]);
+          return arr.map((item) => ({
+            id: generateId(),
+            isbn: String(item.isbn || item.identifier || '').trim(),
+            title: String(item.title || '').trim(),
+            subtitle: String(item.subtitle || '').trim(),
+            author: String(item.author || item.creator || '').trim(),
+            publisher: String(item.publisher || '').trim(),
+            year: String(item.year || item.date || '').trim(),
+            ddc: String(item.ddc || '').trim(),
+            lcc: String(item.lcc || '').trim(),
+            subjects: Array.isArray(item.subjects) ? item.subjects.join('; ') : String(item.subjects || item.subject || '').trim(),
+            language: String(item.language || item.lang || '').trim(),
+            selected: false,
+            notes: 'Imported from JSON'
+          }));
+        } catch (_e) {
+          // Fall back to line parsing
+        }
+      }
+
+      const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (!lines.length) return [];
+
+      const firstLine = lines[0];
+      const delimiter = firstLine.includes('\t') ? '\t' : (firstLine.includes('|') ? '|' : ',');
+      const rows2D = lines.map((line) => {
+        if (delimiter === ',' && !line.includes(',')) {
+          return [line];
+        }
+        return parseDelimitedLine(line, delimiter);
+      });
+
+      return rowsArrayToRecords(rows2D);
+    }
+
+    async function extractTextFromPdfFile(file) {
+      if (!window.pdfjsLib) {
+        throw new Error('PDF engine is still loading. Please try again in a moment.');
+      }
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const extractedLines = [];
+
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const textContent = await page.getTextContent();
+        // Group text items by vertical Y coordinate so table rows & lines stay intact
+        const lineBuckets = new Map();
+        textContent.items.forEach((item) => {
+          const str = String(item.str || '').trim();
+          if (!str) return;
+          const yKey = Math.round((item.transform?.[5] || 0) / 4) * 4;
+          if (!lineBuckets.has(yKey)) lineBuckets.set(yKey, []);
+          lineBuckets.get(yKey).push({ x: item.transform?.[4] || 0, str });
+        });
+
+        const sortedYs = Array.from(lineBuckets.keys()).sort((a, b) => b - a);
+        sortedYs.forEach((y) => {
+          const items = lineBuckets.get(y).sort((a, b) => a.x - b.x);
+          // If items have large horizontal gaps, join with tab so multi-column PDF tables preserve columns
+          let lineStr = '';
+          for (let i = 0; i < items.length; i++) {
+            if (i > 0) {
+              const gap = items[i].x - items[i - 1].x;
+              lineStr += gap > 45 ? '\t' : ' ';
+            }
+            lineStr += items[i].str;
+          }
+          if (lineStr.trim()) extractedLines.push(lineStr.trim());
+        });
+      }
+
+      return extractedLines.join('\n');
+    }
+
+    async function extractRowsFromExcelFile(file) {
+      if (!window.XLSX) {
+        throw new Error('Excel engine is still loading. Please try again in a moment.');
+      }
+      const arrayBuffer = await file.arrayBuffer();
+      const workbook = window.XLSX.read(arrayBuffer, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[firstSheetName];
+      const rows2D = window.XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+      return rowsArrayToRecords(rows2D);
+    }
+
+    async function handleUniversalFileUpload(file, { autoImportImmediately = false } = {}) {
+      if (!file) return;
+      const ext = file.name.split('.').pop().toLowerCase();
+      const statusEl = document.getElementById('file-parse-status');
+      if (statusEl) {
+        statusEl.textContent = `Reading "${file.name}"...`;
+        statusEl.classList.remove('hidden');
+      }
+
+      try {
+        let importedRecords = [];
+
+        if (ext === 'pdf') {
+          showToast(`Extracting text from PDF "${file.name}"...`, 'info');
+          const pdfText = await extractTextFromPdfFile(file);
+          document.getElementById('paste-raw-input').value = pdfText;
+          importedRecords = parseRawInputToRecords(pdfText);
+        } else if (ext === 'xlsx' || ext === 'xls') {
+          showToast(`Reading Excel workbook "${file.name}"...`, 'info');
+          importedRecords = await extractRowsFromExcelFile(file);
+          const previewLines = importedRecords
+            .map((r) => [r.isbn, r.title, r.author, r.edition, r.publisher, r.year, r.ddc].filter(Boolean).join(' | '))
+            .join('\n');
+          document.getElementById('paste-raw-input').value = previewLines;
+        } else {
+          const text = await file.text();
+          document.getElementById('paste-raw-input').value = text;
+          importedRecords = parseRawInputToRecords(text);
+        }
+
+        if (statusEl) {
+          statusEl.textContent = `Detected ${importedRecords.length} book record(s) from "${file.name}".`;
+        }
+
+        if (autoImportImmediately) {
+          if (!importedRecords.length) {
+            showToast(`Could not detect book rows in "${file.name}".`, 'warning');
+            return;
+          }
+          const cleaned = importedRecords.map((r) => cleanSingleRecord(r));
+          state.records = [...state.records, ...cleaned];
+          renderAll();
+          showToast(`Imported ${cleaned.length} book(s) from "${file.name}". Auto-enriching missing details...`, 'success');
+          await runBatchEnrichment(cleaned.map((r) => r.id));
+        }
+      } catch (err) {
+        showToast(err.message || `Failed to read "${file.name}".`, 'error');
+      }
+    }
+
+    // =========================================================================
+    // 7. STANDARDS EXPORTERS: MARC21 (.mrk), ISO 2709 (.mrc), DUBLIN CORE & XLSX
+    // =========================================================================
+    // 7. STANDARDS EXPORTERS: MARC21 (.mrk), ISO 2709 (.mrc), DUBLIN CORE
+    // =========================================================================
+    function escapeXml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+
+    function escapeCsvCell(val) {
+      const str = String(val || '');
+      if (/[",\n\r]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    }
+
+    function buildMarc21Mnemonic(records) {
+      return records
+        .map((rec) => {
+          const clean = cleanSingleRecord(rec, true); // MARC 100 traditionally prefers Last, First
+          const lines = [];
+          lines.push('=LDR  00000nam a2200000 i 4500');
+          if (clean.language) {
+            lines.push(`=008  260101s${(clean.year || 'uuuu').padEnd(4, 'u')}||||xxu||||||||||000|0|${clean.language.padEnd(3, 'u').slice(0, 3)}|d`);
+          }
+          if (clean.isbn) {
+            lines.push(`=020  \\\\$a${clean.isbn}`);
+          }
+          if (clean.lcc) {
+            lines.push(`=050  \\4$a${clean.lcc}`);
+          }
+          if (clean.ddc) {
+            lines.push(`=082  \\4$a${clean.ddc}`);
+          }
+          if (clean.author) {
+            lines.push(`=100  1\\$a${clean.author}`);
+          }
+          if (clean.title) {
+            const sub = clean.subtitle ? ` : $b${clean.subtitle}` : '';
+            lines.push(`=245  10$a${clean.title}${sub}`);
+          }
+          if (clean.edition) {
+            lines.push(`=250  \\\\$a${clean.edition}`);
+          }
+          if (clean.publisher || clean.year) {
+            const pubPart = clean.publisher ? `$b${clean.publisher}` : '';
+            const yrPart = clean.year ? `, $c${clean.year}` : '';
+            lines.push(`=264  \\1${pubPart}${yrPart}`);
+          }
+          if (clean.subjects) {
+            clean.subjects.split(';').map((s) => s.trim()).filter(Boolean).forEach((subj) => {
+              lines.push(`=650  \\0$a${subj}`);
+            });
+          }
+          return lines.join('\n');
+        })
+        .join('\n\n');
+    }
+
+    /**
+     * Generates a valid ISO 2709 binary MARC21 (.mrc) Uint8Array.
+     * Leader is 24 bytes, directory entries are 12 bytes each (3-digit tag + 4-digit length + 5-digit starting offset),
+     * fields end with 0x1E (Field Terminator), and each record ends with 0x1D (Record Terminator).
+     */
+    function buildIso2709BinaryMarc(records) {
+      const encoder = new TextEncoder();
+      const FT = 0x1e;
+      const RT = 0x1d;
+      const chunks = [];
+
+      records.forEach((rec) => {
+        const clean = cleanSingleRecord(rec, true);
+        const fields = [];
+
+        const pushField = (tag, indicators, dataStr) => {
+          const payload = encoder.encode(`${indicators}${dataStr}`);
+          const bytes = new Uint8Array(payload.length + 1);
+          bytes.set(payload, 0);
+          bytes[payload.length] = FT;
+          fields.push({ tag: String(tag).padStart(3, '0').slice(0, 3), bytes });
+        };
+
+        // Control field 008 (no indicators)
+        const yr = (clean.year || 'uuuu').padEnd(4, 'u').slice(0, 4);
+        const lang = (clean.language || 'und').padEnd(3, 'u').slice(0, 3);
+        const f008Payload = encoder.encode(`260101s${yr}||||xxu||||||||||000|0|${lang}|d`);
+        const f008Bytes = new Uint8Array(f008Payload.length + 1);
+        f008Bytes.set(f008Payload, 0);
+        f008Bytes[f008Payload.length] = FT;
+        fields.push({ tag: '008', bytes: f008Bytes });
+
+        if (clean.isbn) pushField('020', '  ', `$a${clean.isbn}`);
+        if (clean.lcc) pushField('050', ' 4', `$a${clean.lcc}`);
+        if (clean.ddc) pushField('082', ' 4', `$a${clean.ddc}`);
+        if (clean.author) pushField('100', '1 ', `$a${clean.author}`);
+        if (clean.title) {
+          const titleField = clean.subtitle ? `$a${clean.title} : $b${clean.subtitle}` : `$a${clean.title}`;
+          pushField('245', '10', titleField);
+        }
+        if (clean.edition) pushField('250', '  ', `$a${clean.edition}`);
+        if (clean.publisher || clean.year) {
+          const pub = clean.publisher ? `$b${clean.publisher}` : '';
+          const dt = clean.year ? `, $c${clean.year}` : '';
+          pushField('264', ' 1', `${pub}${dt}`);
+        }
+        if (clean.subjects) {
+          clean.subjects.split(';').map((s) => s.trim()).filter(Boolean).forEach((subj) => {
+            pushField('650', ' 0', `$a${subj}`);
+          });
+        }
+
+        const directoryLength = fields.length * 12 + 1; // +1 for directory terminator FT (0x1E)
+        const baseAddress = 24 + directoryLength;
+        let dataOffset = 0;
+        let directoryStr = '';
+        const fieldDataParts = [];
+
+        fields.forEach((f) => {
+          const lenStr = String(f.bytes.length).padStart(4, '0');
+          const offStr = String(dataOffset).padStart(5, '0');
+          directoryStr += `${f.tag}${lenStr}${offStr}`;
+          fieldDataParts.push(f.bytes);
+          dataOffset += f.bytes.length;
+        });
+
+        const totalDataBytes = dataOffset + 1; // +1 for record terminator RT (0x1D)
+        const recordLength = baseAddress + totalDataBytes;
+        const len5 = String(recordLength).padStart(5, '0');
+        const base5 = String(baseAddress).padStart(5, '0');
+        const leaderStr = `${len5}nam a22${base5}i 4500`;
+
+        const leaderBytes = encoder.encode(leaderStr);
+        const dirBytes = encoder.encode(directoryStr);
+        const recordBytes = new Uint8Array(recordLength);
+
+        let pos = 0;
+        recordBytes.set(leaderBytes, pos);
+        pos += leaderBytes.length;
+
+        recordBytes.set(dirBytes, pos);
+        pos += dirBytes.length;
+
+        recordBytes[pos] = FT;
+        pos += 1;
+
+        fieldDataParts.forEach((fb) => {
+          recordBytes.set(fb, pos);
+          pos += fb.length;
+        });
+
+        recordBytes[pos] = RT;
+        chunks.push(recordBytes);
+      });
+
+      const totalSize = chunks.reduce((acc, c) => acc + c.length, 0);
+      const output = new Uint8Array(totalSize);
+      let cursor = 0;
+      chunks.forEach((c) => {
+        output.set(c, cursor);
+        cursor += c.length;
+      });
+      return output;
+    }
+
+    function buildDublinCoreXml(records) {
+      const itemsXml = records
+        .map((rec) => {
+          const clean = cleanSingleRecord(rec, false);
+          const fullTitle = clean.subtitle ? `${clean.title}: ${clean.subtitle}` : clean.title;
+          const lines = ['  <record>'];
+          if (fullTitle) lines.push(`    <dc:title>${escapeXml(fullTitle)}</dc:title>`);
+          if (clean.author) lines.push(`    <dc:creator>${escapeXml(clean.author)}</dc:creator>`);
+          if (clean.subjects) {
+            clean.subjects.split(';').map((s) => s.trim()).filter(Boolean).forEach((subj) => {
+              lines.push(`    <dc:subject>${escapeXml(subj)}</dc:subject>`);
+            });
+          }
+          if (clean.publisher) lines.push(`    <dc:publisher>${escapeXml(clean.publisher)}</dc:publisher>`);
+          if (clean.year) lines.push(`    <dc:date>${escapeXml(clean.year)}</dc:date>`);
+          if (clean.isbn) lines.push(`    <dc:identifier>urn:isbn:${escapeXml(clean.isbn)}</dc:identifier>`);
+          if (clean.ddc) lines.push(`    <dc:subject>DDC: ${escapeXml(clean.ddc)}</dc:subject>`);
+          if (clean.lcc) lines.push(`    <dc:subject>LCC: ${escapeXml(clean.lcc)}</dc:subject>`);
+          if (clean.language) lines.push(`    <dc:language>${escapeXml(clean.language)}</dc:language>`);
+          lines.push('  </record>');
+          return lines.join('\n');
+        })
+        .join('\n');
+
+      return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
+        itemsXml,
+        '</metadata>'
+      ].join('\n');
+    }
+
+    function buildDublinCoreCsv(records) {
+      const headers = ['dc.title', 'dc.creator', 'edition', 'dc.subject', 'dc.publisher', 'dc.date', 'dc.identifier', 'dc.language', 'ddc', 'lcc'];
+      const rows = [headers.join(',')];
+
+      records.forEach((rec) => {
+        const clean = cleanSingleRecord(rec, false);
+        const fullTitle = clean.subtitle ? `${clean.title}: ${clean.subtitle}` : clean.title;
+        rows.push([
+          escapeCsvCell(fullTitle),
+          escapeCsvCell(clean.author),
+          escapeCsvCell(clean.edition),
+          escapeCsvCell(clean.subjects),
+          escapeCsvCell(clean.publisher),
+          escapeCsvCell(clean.year),
+          escapeCsvCell(clean.isbn ? `ISBN:${clean.isbn}` : ''),
+          escapeCsvCell(clean.language),
+          escapeCsvCell(clean.ddc),
+          escapeCsvCell(clean.lcc)
+        ].join(','));
+      });
+
+      return rows.join('\n');
+    }
+
+    function buildCleanExcelWorkbook(records) {
+      const rows = records.map((rec) => {
+        const clean = cleanSingleRecord(rec, false);
+        return {
+          ISBN: clean.isbn,
+          Title: clean.title,
+          Subtitle: clean.subtitle,
+          Author: clean.author,
+          Edition: clean.edition,
+          Publisher: clean.publisher,
+          Year: clean.year,
+          DDC: clean.ddc,
+          LCC: clean.lcc,
+          Subjects: clean.subjects,
+          Language: clean.language
+        };
+      });
+      const ws = window.XLSX.utils.json_to_sheet(rows);
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Clean Catalog');
+      return wb;
+    }
+
+    // =========================================================================
+    // 8. RENDERING & UI INTERACTIONS
+    // =========================================================================
+    function getFilteredRecords(duplicateMap) {
+      const q = state.searchQuery.trim().toLowerCase();
+      return state.records.filter((rec) => {
+        const quality = evaluateRecordQuality(rec, duplicateMap.get(rec.id) || '');
+        if (state.filter === 'attention' && !quality.needsAttention) return false;
+        if (state.filter === 'duplicates' && !duplicateMap.has(rec.id)) return false;
+
+        if (q) {
+          const hay = [
+            rec.isbn,
+            rec.title,
+            rec.subtitle,
+            rec.author,
+            rec.publisher,
+            rec.year,
+            rec.ddc,
+            rec.lcc,
+            rec.subjects,
+            rec.language
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderStats(duplicateMap) {
+      const total = state.records.length;
+      const selectedCount = state.records.filter((r) => r.selected).length;
+
+      let scoreSum = 0;
+      let readyCount = 0;
+      let attentionCount = 0;
+
+      state.records.forEach((rec) => {
+        const evalRes = evaluateRecordQuality(rec, duplicateMap.get(rec.id) || '');
+        scoreSum += evalRes.score;
+        if (evalRes.score >= 80) readyCount++;
+        if (evalRes.needsAttention) attentionCount++;
+      });
+
+      const avgScore = total > 0 ? Math.round(scoreSum / total) : 0;
+      const dupCount = duplicateMap.size;
+
+      document.getElementById('stat-total').textContent = total;
+      document.getElementById('stat-selected').textContent = `${selectedCount} selected`;
+      document.getElementById('stat-avg-score').textContent = `${avgScore}%`;
+      document.getElementById('stat-ready-count').textContent = `${readyCount} ready (≥80%)`;
+      document.getElementById('stat-score-bar').style.width = `${avgScore}%`;
+      document.getElementById('stat-attention').textContent = attentionCount;
+      document.getElementById('stat-duplicates').textContent = dupCount;
+
+      document.getElementById('count-all').textContent = total;
+      document.getElementById('count-attention').textContent = attentionCount;
+      document.getElementById('count-duplicates').textContent = dupCount;
+    }
+
+    function renderTable(duplicateMap) {
+      const tbody = document.getElementById('records-tbody');
+      const emptyState = document.getElementById('empty-state');
+      const visibleRecords = getFilteredRecords(duplicateMap);
+
+      tbody.innerHTML = '';
+
+      if (!visibleRecords.length) {
+        emptyState.classList.remove('hidden');
+        document.getElementById('select-all-checkbox').checked = false;
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      const allVisibleSelected = visibleRecords.every((r) => r.selected);
+      document.getElementById('select-all-checkbox').checked = allVisibleSelected;
+
+      const makeInputCell = (rec, field, placeholder, extraClass = '') => {
+        const val = rec[field] || '';
+        const isEmpty = !val.trim();
+        const highlight = isEmpty ? 'bg-amber-50/70 ring-1 ring-inset ring-amber-200' : 'bg-transparent';
+        return `
+          <td class="py-2 px-2.5 align-top">
+            <input
+              type="text"
+              data-id="${rec.id}"
+              data-field="${field}"
+              value="${escapeXml(val)}"
+              placeholder="${escapeXml(placeholder)}"
+              class="cell-input w-full px-2 py-1 rounded-md text-xs sm:text-[13px] text-slate-900 placeholder-slate-400 ${highlight} ${extraClass}"
+            />
+          </td>
+        `;
+      };
+
+      visibleRecords.forEach((rec) => {
+        const dupReason = duplicateMap.get(rec.id) || '';
+        const quality = evaluateRecordQuality(rec, dupReason);
+        const badgeClass =
+          quality.score >= 80
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : quality.score >= 50
+              ? 'bg-amber-50 text-amber-700 border-amber-200'
+              : 'bg-rose-50 text-rose-700 border-rose-200';
+
+        const issuesHtml = quality.issues.length
+          ? `<div class="flex flex-wrap gap-1">${quality.issues
+              .map((iss) => {
+                const isDup = iss.toLowerCase().includes('duplicate');
+                const cls = isDup
+                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                  : 'bg-amber-100/80 text-amber-900 border-amber-200';
+                return `<span class="inline-block px-1.5 py-0.5 rounded text-[11px] font-medium border ${cls}">${escapeXml(iss)}</span>`;
+              })
+              .join('')}</div>`
+          : `<span class="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Complete &amp; Clean</span>`;
+
+        const tr = document.createElement('tr');
+        tr.className = dupReason ? 'bg-rose-50/25 hover:bg-rose-50/50' : 'hover:bg-slate-50/80';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 align-top">
+            <input type="checkbox" data-select-id="${rec.id}" ${rec.selected ? 'checked' : ''} class="row-checkbox rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" aria-label="Select ${escapeXml(rec.title || 'record')}" />
+          </td>
+          ${makeInputCell(rec, 'isbn', 'ISBN-10/13', 'font-mono text-xs')}
+          <td class="py-2.5 px-2.5 align-top space-y-1">
+            <input type="text" data-id="${rec.id}" data-field="title" value="${escapeXml(rec.title || '')}" placeholder="Required title (245$a)" class="cell-input w-full px-2 py-1 rounded-md text-xs sm:text-[13px] font-medium text-slate-900 placeholder-slate-400 ${!rec.title?.trim() ? 'bg-amber-50/70 ring-1 ring-inset ring-amber-200' : 'bg-transparent'}" />
+            <input type="text" data-id="${rec.id}" data-field="subtitle" value="${escapeXml(rec.subtitle || '')}" placeholder="Subtitle (245$b, optional)" class="cell-input w-full px-2 py-0.5 rounded-md text-xs text-slate-600 placeholder-slate-400 bg-transparent" />
+          </td>
+          ${makeInputCell(rec, 'author', 'Author name')}
+          ${makeInputCell(rec, 'edition', 'e.g. 1st ed.', 'text-xs')}
+          ${makeInputCell(rec, 'publisher', 'Publisher')}
+          ${makeInputCell(rec, 'year', 'YYYY', 'font-mono text-xs')}
+          ${makeInputCell(rec, 'ddc', 'e.g. 005.1', 'font-mono text-xs')}
+          ${makeInputCell(rec, 'lcc', 'e.g. QA76.6', 'font-mono text-xs')}
+          ${makeInputCell(rec, 'subjects', 'Subject; Subject')}
+          ${makeInputCell(rec, 'language', 'eng', 'font-mono text-xs uppercase')}
+          <td class="py-2.5 px-3 align-top">
+            <span class="inline-flex items-center px-2 py-1 rounded-lg text-xs font-bold border ${badgeClass}">${quality.score}%</span>
+          </td>
+          <td class="py-2.5 px-3 align-top">
+            ${issuesHtml}
+          </td>
+          <td class="py-2.5 px-3 align-top text-right whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button type="button" data-enrich-id="${rec.id}" title="Fetch metadata for this row" class="row-enrich-btn px-2 py-1 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer">
+                Fetch
+              </button>
+              <button type="button" data-delete-id="${rec.id}" title="Delete row" class="row-delete-btn px-2 py-1 text-xs font-semibold rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer">
+                &times;
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderAll() {
+      const duplicateMap = detectDuplicates(state.records);
+      renderStats(duplicateMap);
+      renderTable(duplicateMap);
+    }
+
+    // =========================================================================
+    // 9. EXPORT MODAL LOGIC
+    // =========================================================================
+    function getRecordsForExport() {
+      const selectedOnly = document.getElementById('export-selected-only').checked;
+      if (selectedOnly) {
+        const sel = state.records.filter((r) => r.selected);
+        return sel.length ? sel : state.records;
+      }
+      return state.records;
+    }
+
+    function refreshExportPreview() {
+      const recs = getRecordsForExport();
+      const fmt = state.exportFormat;
+      const box = document.getElementById('export-preview-box');
+      const summary = document.getElementById('export-record-summary');
+
+      document.querySelectorAll('.export-tab').forEach((btn) => {
+        const active = btn.dataset.format === fmt;
+        btn.className = `export-tab px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+          active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+        }`;
+      });
+
+      summary.textContent = `${recs.length} record(s) included in ${fmt.toUpperCase()} preview`;
+
+      if (!recs.length) {
+        box.textContent = 'No records available to export.';
+        return;
+      }
+
+      if (fmt === 'mrk') {
+        box.textContent = buildMarc21Mnemonic(recs);
+      } else if (fmt === 'mrc') {
+        const bin = buildIso2709BinaryMarc(recs);
+        const mnemonicRef = buildMarc21Mnemonic(recs);
+        box.textContent = `[ISO 2709 Binary Ready: ${bin.length} bytes | Leader + Directory + 0x1E/0x1D Terminators]\n\nCorresponding MARC21 Field Structure:\n${mnemonicRef}`;
+      } else if (fmt === 'dc-xml') {
+        box.textContent = buildDublinCoreXml(recs);
+      } else if (fmt === 'dc-csv') {
+        box.textContent = buildDublinCoreCsv(recs);
+      } else if (fmt === 'xlsx') {
+        box.textContent = `[Clean Standardized Excel Workbook (.xlsx) Ready — ${recs.length} row(s)]\nColumns: ISBN | Title | Subtitle | Author | Edition | Publisher | Year | DDC | LCC | Subjects | Language\n\nPreview (CSV representation):\n${buildDublinCoreCsv(recs)}`;
+      }
+    }
+
+    function openExportModal(initialFormat = null) {
+      if (initialFormat) state.exportFormat = initialFormat;
+      document.getElementById('export-modal').classList.remove('hidden');
+      refreshExportPreview();
+    }
+
+    function closeExportModal() {
+      document.getElementById('export-modal').classList.add('hidden');
+    }
+
+    function downloadCurrentExport() {
+      const recs = getRecordsForExport();
+      if (!recs.length) {
+        showToast('No records available to download.', 'warning');
+        return;
+      }
+
+      const fmt = state.exportFormat;
+      let blob;
+      let filename;
+
+      if (fmt === 'mrk') {
+        blob = new Blob([buildMarc21Mnemonic(recs)], { type: 'text/plain;charset=utf-8' });
+        filename = 'metaforge-catalog.mrk';
+      } else if (fmt === 'mrc') {
+        const binaryData = buildIso2709BinaryMarc(recs);
+        blob = new Blob([binaryData], { type: 'application/marc' });
+        filename = 'metaforge-catalog.mrc';
+      } else if (fmt === 'dc-xml') {
+        blob = new Blob([buildDublinCoreXml(recs)], { type: 'application/xml;charset=utf-8' });
+        filename = 'metaforge-dublin-core.xml';
+      } else if (fmt === 'xlsx' && window.XLSX) {
+        const wb = buildCleanExcelWorkbook(recs);
+        window.XLSX.writeFile(wb, 'metaforge-clean-catalog.xlsx');
+        showToast('Downloaded metaforge-clean-catalog.xlsx', 'success');
+        return;
+      } else {
+        blob = new Blob([buildDublinCoreCsv(recs)], { type: 'text/csv;charset=utf-8' });
+        filename = 'metaforge-dublin-core.csv';
+      }
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      showToast(`Downloaded ${filename}`, 'success');
+    }
+
+    function copyCurrentExport() {
+      const text = document.getElementById('export-preview-box').textContent || '';
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Export preview copied to clipboard.', 'success');
+      } catch (_e) {
+        showToast('Unable to copy automatically in this browser.', 'warning');
+      }
+      ta.remove();
+    }
+
+    // =========================================================================
+    // 10. EVENT LISTENERS & INITIALIZATION
+    // =========================================================================
+    function loadSampleRecords() {
+      state.records = SAMPLE_MESSY_RECORDS.map((r) => ({ ...r, id: generateId() }));
+      renderAll();
+      showToast('Loaded 6 sample library records with messy fields & duplicates.', 'info');
+    }
+
+    function bindEvents() {
+      // Top header buttons
+      document.getElementById('btn-load-sample').addEventListener('click', loadSampleRecords);
+      document.getElementById('btn-open-import').addEventListener('click', () => {
+        document.getElementById('import-modal').classList.remove('hidden');
+      });
+      document.getElementById('btn-open-export').addEventListener('click', () => openExportModal());
+
+      // Zero-Setup Drag & Drop Zone + Direct Browse
+      const dropZone = document.getElementById('drop-zone');
+      const quickFileInput = document.getElementById('quick-file-input');
+
+      document.getElementById('btn-browse-files').addEventListener('click', (e) => {
+        e.stopPropagation();
+        quickFileInput.click();
+      });
+
+      document.getElementById('btn-quick-paste').addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.getElementById('import-modal').classList.remove('hidden');
+        document.getElementById('paste-raw-input').focus();
+      });
+
+      dropZone.addEventListener('click', () => quickFileInput.click());
+
+      ['dragenter', 'dragover'].forEach((evtName) => {
+        dropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          dropZone.classList.add('border-indigo-500', 'bg-indigo-50/40');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evtName) => {
+        dropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+        });
+      });
+
+      dropZone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) {
+          handleUniversalFileUpload(file, { autoImportImmediately: true });
+        }
+      });
+
+      quickFileInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) {
+          handleUniversalFileUpload(file, { autoImportImmediately: true });
+          quickFileInput.value = '';
+        }
+      });
+
+      // Quick export preview buttons
+      document.querySelectorAll('.quick-export-btn').forEach((btn) => {
+        btn.addEventListener('click', () => openExportModal(btn.dataset.quickExport));
+      });
+
+      // Import modal controls
+      document.getElementById('close-import-modal').addEventListener('click', () => {
+        document.getElementById('import-modal').classList.add('hidden');
+      });
+      document.getElementById('cancel-import-modal').addEventListener('click', () => {
+        document.getElementById('import-modal').classList.add('hidden');
+      });
+
+      document.getElementById('file-upload-input').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) {
+          handleUniversalFileUpload(file, { autoImportImmediately: false });
+        }
+      });
+
+      document.getElementById('confirm-import-btn').addEventListener('click', async () => {
+        const raw = document.getElementById('paste-raw-input').value;
+        const parsed = parseRawInputToRecords(raw);
+        if (!parsed.length) {
+          showToast('No valid book rows found to import.', 'warning');
+          return;
+        }
+        const cleanedImported = parsed.map((r) => cleanSingleRecord(r));
+        const replaceExisting = document.getElementById('import-replace-existing').checked;
+        const autoEnrich = document.getElementById('import-auto-enrich').checked;
+
+        state.records = replaceExisting ? cleanedImported : [...state.records, ...cleanedImported];
+        document.getElementById('import-modal').classList.add('hidden');
+        document.getElementById('paste-raw-input').value = '';
+        document.getElementById('file-upload-input').value = '';
+        document.getElementById('file-parse-status').classList.add('hidden');
+        renderAll();
+        showToast(`Imported ${cleanedImported.length} book(s).`, 'success');
+
+        if (autoEnrich) {
+          await runBatchEnrichment(cleanedImported.map((r) => r.id));
+        }
+      });
+
+      // Bulk Fill modal controls
+      document.getElementById('btn-bulk-fill').addEventListener('click', () => {
+        document.getElementById('bulk-fill-modal').classList.remove('hidden');
+      });
+      document.getElementById('close-bulk-modal').addEventListener('click', () => {
+        document.getElementById('bulk-fill-modal').classList.add('hidden');
+      });
+      document.getElementById('cancel-bulk-modal').addEventListener('click', () => {
+        document.getElementById('bulk-fill-modal').classList.add('hidden');
+      });
+      document.getElementById('confirm-bulk-btn').addEventListener('click', () => {
+        const field = document.getElementById('bulk-field-select').value;
+        const value = document.getElementById('bulk-field-value').value.trim();
+        const onlyEmpty = document.getElementById('bulk-only-empty').checked;
+        const onlySelected = document.getElementById('bulk-only-selected').checked;
+
+        if (!value) {
+          showToast('Please enter a value to fill.', 'warning');
+          return;
+        }
+
+        let updatedCount = 0;
+        state.records = state.records.map((rec) => {
+          if (onlySelected && !rec.selected) return rec;
+          if (onlyEmpty && String(rec[field] || '').trim()) return rec;
+          updatedCount++;
+          return cleanSingleRecord({ ...rec, [field]: value });
+        });
+
+        document.getElementById('bulk-fill-modal').classList.add('hidden');
+        document.getElementById('bulk-field-value').value = '';
+        renderAll();
+        showToast(`Updated "${field}" across ${updatedCount} record(s).`, 'success');
+      });
+
+      // Export modal controls
+      document.getElementById('close-export-modal').addEventListener('click', closeExportModal);
+      document.querySelectorAll('.export-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          state.exportFormat = tab.dataset.format;
+          refreshExportPreview();
+        });
+      });
+      document.getElementById('export-selected-only').addEventListener('change', refreshExportPreview);
+      document.getElementById('copy-export-btn').addEventListener('click', copyCurrentExport);
+      document.getElementById('download-export-btn').addEventListener('click', downloadCurrentExport);
+
+      // Toolbar cleanup & enrichment buttons
+      document.getElementById('btn-clean-all').addEventListener('click', () => {
+        state.records = state.records.map((r) => cleanSingleRecord({ ...r, notes: 'Normalized' }));
+        renderAll();
+        showToast('Cleaned titles, author names, years, ISBNs, and subjects.', 'success');
+      });
+
+      document.getElementById('btn-fix-common').addEventListener('click', async () => {
+        state.records = state.records.map((r) => cleanSingleRecord(r));
+        const incompleteIds = state.records
+          .filter((r) => evaluateRecordQuality(r).score < 100)
+          .map((r) => r.id);
+        renderAll();
+        if (incompleteIds.length) {
+          await runBatchEnrichment(incompleteIds);
+        } else {
+          showToast('All records already have complete metadata!', 'success');
+        }
+      });
+
+      document.getElementById('btn-enrich-selected').addEventListener('click', () => {
+        const ids = state.records.filter((r) => r.selected).map((r) => r.id);
+        runBatchEnrichment(ids);
+      });
+
+      document.getElementById('btn-enrich-all').addEventListener('click', () => {
+        const ids = state.records.map((r) => r.id);
+        runBatchEnrichment(ids);
+      });
+
+      document.getElementById('btn-dedupe-quick').addEventListener('click', () => {
+        const seenIsbn = new Set();
+        const seenTitleAuthor = new Set();
+        const beforeCount = state.records.length;
+
+        state.records = state.records.filter((rec) => {
+          const cleanIsbn = normalizeIsbn(rec.isbn);
+          const tKey = `${String(rec.title || '').toLowerCase().replace(/[^a-z0-9]/g, '')}::${String(rec.author || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+
+          if (cleanIsbn.length >= 10 && seenIsbn.has(cleanIsbn)) return false;
+          if (tKey.length > 5 && seenTitleAuthor.has(tKey)) return false;
+
+          if (cleanIsbn.length >= 10) seenIsbn.add(cleanIsbn);
+          if (tKey.length > 5) seenTitleAuthor.add(tKey);
+          return true;
+        });
+
+        const removed = beforeCount - state.records.length;
+        renderAll();
+        showToast(removed > 0 ? `Removed ${removed} duplicate record(s).` : 'No duplicates to remove.', removed > 0 ? 'success' : 'info');
+      });
+
+      document.getElementById('btn-add-row').addEventListener('click', () => {
+        state.records.unshift({
+          id: generateId(),
+          isbn: '',
+          title: '',
+          subtitle: '',
+          author: '',
+          edition: '',
+          publisher: '',
+          year: '',
+          ddc: '',
+          lcc: '',
+          subjects: '',
+          language: 'eng',
+          selected: false,
+          notes: 'New record'
+        });
+        renderAll();
+        showToast('Added a new blank catalog row at the top.', 'info');
+      });
+
+      document.getElementById('btn-delete-selected').addEventListener('click', () => {
+        const before = state.records.length;
+        state.records = state.records.filter((r) => !r.selected);
+        const diff = before - state.records.length;
+        renderAll();
+        showToast(diff > 0 ? `Deleted ${diff} selected record(s).` : 'No records selected.', diff > 0 ? 'info' : 'warning');
+      });
+
+      document.getElementById('toggle-author-style').addEventListener('click', () => {
+        state.authorLastFirst = !state.authorLastFirst;
+        document.getElementById('author-style-label').textContent = state.authorLastFirst
+          ? 'Last, First (Catalog)'
+          : 'First Last (Display)';
+        state.records = state.records.map((r) => ({
+          ...r,
+          author: r.author ? formatAuthorName(r.author, state.authorLastFirst) : ''
+        }));
+        renderAll();
+      });
+
+      // Filter tabs & search
+      document.querySelectorAll('.filter-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          state.filter = tab.dataset.filter;
+          document.querySelectorAll('.filter-tab').forEach((t) => {
+            const active = t.dataset.filter === state.filter;
+            t.className = `filter-tab px-3 py-1.5 rounded-lg text-xs cursor-pointer ${
+              active ? 'font-semibold bg-slate-900 text-white' : 'font-medium bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`;
+          });
+          renderTable(detectDuplicates(state.records));
+        });
+      });
+
+      document.getElementById('search-input').addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        renderTable(detectDuplicates(state.records));
+      });
+
+      // Select all visible rows
+      document.getElementById('select-all-checkbox').addEventListener('change', (e) => {
+        const checked = e.target.checked;
+        const visibleIds = new Set(getFilteredRecords(detectDuplicates(state.records)).map((r) => r.id));
+        state.records = state.records.map((r) => (visibleIds.has(r.id) ? { ...r, selected: checked } : r));
+        renderAll();
+      });
+
+      // Delegated events inside table body
+      const tbody = document.getElementById('records-tbody');
+
+      tbody.addEventListener('change', (e) => {
+        const target = e.target;
+        if (target.classList.contains('row-checkbox')) {
+          const id = target.dataset.selectId;
+          state.records = state.records.map((r) => (r.id === id ? { ...r, selected: target.checked } : r));
+          renderStats(detectDuplicates(state.records));
+        } else if (target.classList.contains('cell-input')) {
+          const id = target.dataset.id;
+          const field = target.dataset.field;
+          state.records = state.records.map((r) => (r.id === id ? { ...r, [field]: target.value } : r));
+          renderAll();
+        }
+      });
+
+      tbody.addEventListener('click', (e) => {
+        const enrichBtn = e.target.closest('.row-enrich-btn');
+        if (enrichBtn) {
+          runBatchEnrichment([enrichBtn.dataset.enrichId]);
+          return;
+        }
+
+        const delBtn = e.target.closest('.row-delete-btn');
+        if (delBtn) {
+          const id = delBtn.dataset.deleteId;
+          state.records = state.records.filter((r) => r.id !== id);
+          renderAll();
+          showToast('Record removed.', 'info');
+        }
+      });
+    }
+
+    // Boot application
+    document.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      loadSampleRecords();
+    });
+  </script>
+</body>
+</html>
